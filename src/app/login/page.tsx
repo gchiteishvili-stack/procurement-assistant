@@ -7,7 +7,7 @@ export default function LoginPage() {
     <div className="mx-auto max-w-sm px-4 py-16">
       <h1 className="text-2xl font-bold">შესვლა</h1>
       <p className="mt-2 mb-6 text-sm text-slate-600">
-        პაროლი არ გჭირდება: შეიყვანე ელფოსტა და გამოგიგზავნით ერთჯერად ბმულს.
+        შეიყვანე სამუშაო სივრცის პაროლი.
       </p>
       <LoginForm />
     </div>

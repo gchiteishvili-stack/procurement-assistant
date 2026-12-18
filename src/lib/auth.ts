@@ -1,12 +1,10 @@
 import "server-only";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { query } from "./db";
 
 export const SESSION_COOKIE = "pa_session";
-const LOGIN_TOKEN_TTL_MIN = 20;
 const SESSION_TTL_DAYS = 30;
-const MAX_LINKS_PER_HOUR = 5;
 
 export type User = {
   id: string;
@@ -20,43 +18,40 @@ export type User = {
 const sha256 = (v: string) => createHash("sha256").update(v).digest("hex");
 const newToken = () => randomBytes(32).toString("base64url");
 
-export function normalizeEmail(raw: string): string | null {
-  const email = raw.trim().toLowerCase();
-  if (email.length > 254) return null;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+const MAX_FAILED_PER_15_MIN = 10;
+
+function safeEqual(a: string, b: string): boolean {
+  return timingSafeEqual(Buffer.from(sha256(a), "hex"), Buffer.from(sha256(b), "hex"));
 }
 
-/** ქმნის ერთჯერად ტოკენს. აბრუნებს null-ს, თუ ლიმიტი ამოწურულია. */
-export async function createLoginToken(email: string, ip: string | null): Promise<string | null> {
+export type LoginResult = "ok" | "wrong" | "locked" | "not_configured";
+
+/** შესვლა ერთი პაროლით (APP_PASSWORD). წარმატებისას ქმნის სესიას და აყენებს ქუქის. */
+export async function loginWithPassword(
+  password: string,
+  ip: string | null,
+  userAgent: string | null,
+): Promise<LoginResult> {
+  const expected = process.env.APP_PASSWORD;
+  if (!expected) return "not_configured";
+
   const [{ n }] = await query<{ n: number }>(
-    `SELECT count(*)::int AS n FROM login_tokens
-     WHERE email = $1 AND created_at > now() - interval '1 hour'`,
-    [email],
+    `SELECT count(*)::int AS n FROM login_attempts
+     WHERE ip IS NOT DISTINCT FROM $1 AND success = false AND created_at > now() - interval '15 minutes'`,
+    [ip],
   );
-  if (n >= MAX_LINKS_PER_HOUR) return null;
-  const token = newToken();
-  await query(
-    `INSERT INTO login_tokens (email, token_hash, expires_at, requested_ip)
-     VALUES ($1, $2, now() + make_interval(mins => $3), $4)`,
-    [email, sha256(token), LOGIN_TOKEN_TTL_MIN, ip],
-  );
-  return token;
-}
+  if (n >= MAX_FAILED_PER_15_MIN) return "locked";
 
-/** ტოკენის გამოყენება: ქმნის მომხმარებელს (თუ ახალია) და სესიას, აყენებს ქუქის. */
-export async function consumeLoginToken(token: string, userAgent: string | null): Promise<boolean> {
-  const rows = await query<{ email: string }>(
-    `UPDATE login_tokens SET used_at = now()
-     WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-     RETURNING email`,
-    [sha256(token)],
-  );
-  if (rows.length === 0) return false;
+  const ok = safeEqual(password, expected);
+  await query(`INSERT INTO login_attempts (ip, success) VALUES ($1, $2)`, [ip, ok]);
+  if (!ok) return "wrong";
+
+  const email = (process.env.APP_OWNER_EMAIL ?? "owner@local").trim().toLowerCase();
   const [user] = await query<{ id: string }>(
-    `INSERT INTO users (email, last_login_at) VALUES ($1, now())
+    `INSERT INTO users (email, is_admin, last_login_at) VALUES ($1, true, now())
      ON CONFLICT (email) DO UPDATE SET last_login_at = now()
      RETURNING id`,
-    [rows[0].email],
+    [email],
   );
   const sessionToken = newToken();
   await query(
@@ -71,7 +66,7 @@ export async function consumeLoginToken(token: string, userAgent: string | null)
     path: "/",
     maxAge: SESSION_TTL_DAYS * 24 * 3600,
   });
-  return true;
+  return "ok";
 }
 
 export async function getCurrentUser(): Promise<User | null> {
@@ -92,12 +87,4 @@ export async function destroySession(): Promise<void> {
   const token = store.get(SESSION_COOKIE)?.value;
   if (token) await query(`DELETE FROM sessions WHERE token_hash = $1`, [sha256(token)]);
   store.delete(SESSION_COOKIE);
-}
-
-export function appUrl(): string {
-  const explicit = process.env.APP_URL;
-  if (explicit) return explicit.replace(/\/$/, "");
-  const railway = process.env.RAILWAY_PUBLIC_DOMAIN;
-  if (railway) return `https://${railway}`;
-  return "http://localhost:3000";
 }

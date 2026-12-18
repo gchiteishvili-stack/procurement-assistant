@@ -18,7 +18,7 @@ export default function Home() {
         href="/login"
         className="mt-8 inline-block rounded-md bg-blue-700 px-5 py-2.5 text-white font-medium hover:bg-blue-800"
       >
-        შესვლა ელფოსტით
+        შესვლა
       </Link>
       <div className="mt-14 grid gap-4 sm:grid-cols-2">
         {features.map((f) => (
