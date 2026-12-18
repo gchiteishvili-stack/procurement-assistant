@@ -7,8 +7,8 @@ import { dataStatus, type WorkerRun } from "@/lib/tenders";
 import { logout } from "../actions";
 
 const sections: { title: string; stage: string; href?: string; note?: string }[] = [
-  { title: "ტენდერის მომზადება", stage: "ეტაპი 3" },
-  { title: "ჩემი ტენდერები", stage: "ეტაპი 3" },
+  { title: "ტენდერის მომზადება", stage: "ეტაპი 3", href: "/app/prepare", note: "პროცედურა, ვადები, ბაზრის სურათი და სატენდერო დოკუმენტაცია Claude-ით" },
+  { title: "ჩემი ტენდერები", stage: "ეტაპი 3", href: "/app/my", note: "8 ეტაპი გამოცხადებიდან ხელშეკრულების შესრულებამდე, AI დოკუმენტები და .docx" },
   { title: "ბაზრის ანალიტიკა", stage: "ეტაპი 4" },
   { title: "ღია ტენდერები", stage: "ეტაპი 4", href: "/app/tenders", note: "სია უკვე ხელმისაწვდომია; AI-შეჯამება — ეტაპი 4" },
 ];
