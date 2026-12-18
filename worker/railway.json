@@ -2,7 +2,7 @@
   "$schema": "https://railway.com/railway.schema.json",
   "build": { "builder": "RAILPACK" },
   "deploy": {
-    "startCommand": "python main.py heartbeat",
+    "startCommand": "python main.py daily",
     "cronSchedule": "0 3 * * *",
     "restartPolicyType": "NEVER"
   }
