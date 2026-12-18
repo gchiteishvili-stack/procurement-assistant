@@ -7,9 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "migrate": "node scripts/migrate.mjs"
+    "migrate": "node scripts/migrate.mjs",
+    "test": "node --test src/lib/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "docx": "^9.18.0",
     "next": "16.5.2",
     "pg": "^8.23.1",
     "react": "19.3.1",
