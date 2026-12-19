@@ -4,6 +4,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { createTender, type CreateState } from "../my/actions";
 import { CATEGORY_LABEL, planProcedure, type Category, type OrgType } from "@/lib/procedure";
 import { MarketCard, type Market } from "../market-card";
+import { CpvPicker } from "./cpv-picker";
 
 const input = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-600";
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US").replace(/,/g, " ");
@@ -13,9 +14,10 @@ export function PrepareForm({ today }: { today: string }) {
   const [orgType, setOrgType] = useState<OrgType>("gov");
   const [category, setCategory] = useState<Category>("goods");
   const [value, setValue] = useState("");
-  const [cpv, setCpv] = useState("");
+  const [cpv, setCpv] = useState<{ code: string; name: string; n: number } | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
   const [flags, setFlags] = useState({ design: false, urgent: false, exclusive: false });
-  const [cpvOptions, setCpvOptions] = useState<{ code: string; name: string; n: number }[]>([]);
   const [market, setMarket] = useState<Market | null | "loading">(null);
 
   const num = Number(value.replace(/[^\d.]/g, "")) || 0;
@@ -23,25 +25,7 @@ export function PrepareForm({ today }: { today: string }) {
     () => planProcedure({ orgType, category, value: num, ...flags }, today),
     [orgType, category, num, flags, today],
   );
-  const cpvCode = cpv.match(/\d{8}/)?.[0] ?? "";
-  const cpvName = cpvOptions.find((o) => o.code === cpvCode)?.name ?? "";
-
-  // CPV ძებნა (კოდი ან დასახელება)
-  useEffect(() => {
-    const q = cpv.trim();
-    if (q.length < 2 || /^\d{8}/.test(q)) return;
-    const ctl = new AbortController();
-    const h = setTimeout(() => {
-      fetch(`/api/cpv?q=${encodeURIComponent(q)}`, { signal: ctl.signal })
-        .then((r) => r.json())
-        .then((d) => setCpvOptions(d.items ?? []))
-        .catch(() => {});
-    }, 250);
-    return () => {
-      clearTimeout(h);
-      ctl.abort();
-    };
-  }, [cpv]);
+  const cpvCode = cpv?.code ?? "";
 
   // ბაზრის სურათი არჩეულ CPV კოდზე
   useEffect(() => {
@@ -88,37 +72,29 @@ export function PrepareForm({ today }: { today: string }) {
         </label>
         <label className="mt-4 block text-sm font-medium">
           რას ყიდულობ
-          <input name="name" required className={input} placeholder="მაგ. საოფისე ავეჯის შესყიდვა" />
+          <input
+            name="name"
+            required
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className={input}
+            placeholder="მაგ. საოფისე ავეჯის შესყიდვა"
+          />
         </label>
         <label className="mt-4 block text-sm font-medium">
           აღწერა და მოთხოვნები
           <textarea
             name="description"
             rows={4}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
             className={input}
             placeholder="რაოდენობები, ტექნიკური მახასიათებლები, მიწოდება/მონტაჟი, გარანტია…"
           />
         </label>
-        <label className="mt-4 block text-sm font-medium">
-          CPV კოდი
-          <input
-            name="cpv"
-            list="cpv-options"
-            value={cpv}
-            onChange={(e) => setCpv(e.target.value)}
-            autoComplete="off"
-            className={input}
-            placeholder="ჩაწერე კოდი ან სიტყვა, მაგ. 39100000 ან ავეჯი"
-          />
-          <datalist id="cpv-options">
-            {cpvOptions.map((o) => (
-              <option key={o.code} value={o.code}>
-                {o.name}
-              </option>
-            ))}
-          </datalist>
-          <input type="hidden" name="cpv_name" value={cpvName || (m && m.exact ? (m.name ?? "") : "")} />
-        </label>
+        <CpvPicker value={cpv} onChange={setCpv} name={name} description={description} />
+        <input type="hidden" name="cpv" value={cpvCode} />
+        <input type="hidden" name="cpv_name" value={cpv?.name || (m && m.exact ? (m.name ?? "") : "")} />
         <label className="mt-4 block text-sm font-medium">
           სავარაუდო ღირებულება, ₾ დღგ-ს ჩათვლით
           <input name="value" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} className={input} placeholder="85000" />
