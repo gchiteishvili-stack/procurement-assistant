@@ -1,9 +1,10 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
 import { query } from "./db";
 import { CATEGORY_LABEL } from "./procedure";
 import { DOCS, DRAFT_SECTIONS, type DocKind } from "./stages";
-import type { CpvMarket } from "./market";
+import type { CpvCandidate, CpvMarket } from "./market";
 import type { MyTender } from "./my-tenders";
 
 // დოკუმენტებისთვის — Sonnet 5.5 (გეგმის მიხედვით). გასაღები მხოლოდ Railway Variables-ში.
@@ -141,4 +142,73 @@ export async function streamDocument(opts: {
     ],
   ).catch((e) => console.error("ai_usage", e));
   return { text, status };
+}
+
+// მოკლე ამოცანებისთვის (კოდის შერჩევა) — Haiku 5.5
+export const FAST_MODEL = "claude-haiku-5-5";
+const FAST_PRICE = { input: 0.1, output: 0.5 };
+
+const CPV_SCHEMA = {
+  type: "object",
+  properties: {
+    picks: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { code: { type: "string" }, reason: { type: "string" } },
+        required: ["code", "reason"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["picks"],
+  additionalProperties: false,
+} as const;
+
+/**
+ * Claude ირჩევს 1–3 ყველაზე შესაფერის CPV კოდს მხოლოდ მოცემული კანდიდატებიდან.
+ * აბრუნებს null-ს, თუ AI არ არის ჩართული ან ვერ უპასუხა.
+ */
+export async function pickCpvAI(
+  name: string,
+  description: string,
+  candidates: CpvCandidate[],
+  userId: string,
+): Promise<{ code: string; reason: string }[] | null> {
+  if (!aiConfigured() || candidates.length === 0) return null;
+  const list = candidates.map((c) => `${c.code} ${c.name}${c.similar ? ` (მსგავსი ტენდერები: ${c.similar})` : ""}`).join("\n");
+  try {
+    const msg = await anthropic().messages.parse({
+      model: FAST_MODEL,
+      max_tokens: 4000,
+      output_config: { effort: "low", format: jsonSchemaOutputFormat(CPV_SCHEMA) },
+      messages: [
+        {
+          role: "user",
+          content: `შემსყიდველი ამზადებს სახელმწიფო შესყიდვას. შეარჩიე ქვემოთ მოცემული CPV კოდებიდან 1–3 ყველაზე შესაფერისი, საუკეთესო პირველი. აირჩიე მხოლოდ სიიდან. reason — ერთი მოკლე წინადადება ქართულად, რატომ.
+
+შესყიდვა: ${name}
+აღწერა: ${description || "—"}
+
+CPV კოდები:
+${list}`,
+        },
+      ],
+    });
+    const u = msg.usage;
+    await query(
+      `INSERT INTO ai_usage (user_id, kind, model, input_tokens, output_tokens, cost_usd, status)
+       VALUES ($1, 'cpv', $2, $3, $4, $5, $6)`,
+      [
+        userId, msg.model, u.input_tokens, u.output_tokens,
+        (u.input_tokens * FAST_PRICE.input + u.output_tokens * FAST_PRICE.output) / 1e6,
+        msg.stop_reason === "refusal" ? "refusal" : "ok",
+      ],
+    ).catch(() => {});
+    const valid = new Set(candidates.map((c) => c.code));
+    return (msg.parsed_output?.picks ?? []).filter((p) => valid.has(p.code)).slice(0, 3);
+  } catch (e) {
+    console.error("pickCpvAI", e);
+    return null;
+  }
 }
